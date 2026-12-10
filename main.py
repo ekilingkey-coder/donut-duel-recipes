@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-"""Write the donut entry to /output/entry.txt (or $MAKEFUN_OUTPUT)."""
+"""Write the donut entry to /output/entry.txt (or $MAKEFUN_OUTPUT), or check it.
 
+Usage:
+    python3 main.py            # write the entry
+    python3 main.py --check    # read back and compare with the intended bytes
+"""
+
+import argparse
+import hashlib
 import os
 import sys
 
@@ -22,22 +29,73 @@ ENTRY = (
 )
 
 DEFAULT_PATH = "/output/entry.txt"
+MIN_CHARS = 1
+MAX_CHARS = 1000
 
 
 def output_path():
     return os.environ.get("MAKEFUN_OUTPUT") or DEFAULT_PATH
 
 
-def main():
-    path = output_path()
+def write_entry(path):
     data = ENTRY.encode("utf-8")
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
         os.makedirs(parent, exist_ok=True)
     with open(path, "wb") as fh:
         fh.write(data)
+    return data
+
+
+def check_entry(path):
+    """Read the entry back and compare it with the intended bytes."""
+    problems = []
+    if not os.path.exists(path):
+        print("MISSING %s" % path)
+        return 1
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    want = ENTRY.encode("utf-8")
+    text = raw.decode("utf-8")
+    if raw != want:
+        problems.append("bytes differ from ENTRY")
+    if not text.strip():
+        problems.append("empty after stripping whitespace")
+    if not (MIN_CHARS <= len(text) <= MAX_CHARS):
+        problems.append("length %d outside %d..%d" % (len(text), MIN_CHARS, MAX_CHARS))
+    for label, needle in (
+        ("ingredients", "Dough:"),
+        ("glaze", "Glaze:"),
+        ("step 1", "1. Whisk"),
+        ("step 2", "2. Cover"),
+        ("step 3", "3. Heat"),
+        ("step 4", "4. Melt"),
+        ("fry temperature", "175C"),
+        ("proof temperature", "24C"),
+    ):
+        if needle not in text:
+            problems.append("missing %s (%r)" % (label, needle))
+    print("path   %s" % path)
+    print("bytes  %d (want %d)" % (len(raw), len(want)))
+    print("chars  %d" % len(text))
+    print("sha256 %s" % hashlib.sha256(raw).hexdigest())
+    print("match  %s" % ("YES" if not problems else "NO"))
+    for problem in problems:
+        print("  ! %s" % problem)
+    return 0 if not problems else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Write or check the donut entry.")
+    parser.add_argument("--check", action="store_true", help="read back and compare")
+    parser.add_argument("--path", default=None, help="file to write or check")
+    args = parser.parse_args(argv)
+    path = args.path or output_path()
+    if args.check:
+        return check_entry(path)
+    data = write_entry(path)
     print("wrote %d bytes to %s" % (len(data), path))
-    print("sha256 %s" % __import__("hashlib").sha256(data).hexdigest())
+    print("sha256 %s" % hashlib.sha256(data).hexdigest())
     return 0
 
 
